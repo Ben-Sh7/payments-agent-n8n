@@ -1,0 +1,23 @@
+name: ci
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ANTHROPIC_API_KEY: not-a-real-key
+      COMPOSE_FILE: docker-compose.yml:tests/docker-compose.yml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: docker compose up -d --wait
+      - name: Business rules
+        run: docker compose exec -T db psql -q -U postgres -d payments < tests/rules.sql
+      - name: End to end, with a scripted model
+        run: node tests/e2e.mjs
+      - if: failure()
+        run: docker compose logs --tail 200
