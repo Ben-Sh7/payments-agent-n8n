@@ -1,0 +1,10 @@
+# Added on top of the main file by the tests: a scripted stand-in replaces the Anthropic API.
+services:
+  fake-anthropic:
+    image: node:24-alpine
+    command: ["node", "/fake-anthropic.mjs"]
+    volumes:
+      - ./tests/fake-anthropic.mjs:/fake-anthropic.mjs:ro
+  n8n:
+    environment:
+      ANTHROPIC_BASE_URL: http://fake-anthropic:8089

@@ -1,0 +1,150 @@
+{
+  "id": "2-chat-page",
+  "name": "2. Chat page",
+  "active": false,
+  "nodes": [
+    {
+      "id": "6081f72c-c52e-5411-af24-04be769c205c",
+      "name": "Customer writes",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "public": true,
+        "mode": "hostedChat",
+        "authentication": "none",
+        "initialMessages": "Hi, this is Quill Pay support.\nAsk about deposits, withdrawals, refunds or verification.",
+        "options": {
+          "title": "Quill Pay support",
+          "subtitle": "Demo with fictional customers. Do not enter real details.",
+          "inputPlaceholder": "For example: my card was declined with code P05",
+          "responseMode": "lastNode"
+        }
+      },
+      "webhookId": "quill-pay-support"
+    },
+    {
+      "id": "fa6d46c2-215f-5af3-9a87-f97e6af56fc5",
+      "name": "Ask the agent",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "1-support-agent",
+          "cachedResultName": "1. Support agent"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "message": "={{ $json.chatInput }}",
+            "session_id": "={{ 'chat-' + $json.sessionId }}",
+            "scope": "live",
+            "model": "",
+            "extra_rule": ""
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "session_id",
+              "displayName": "session_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "scope",
+              "displayName": "scope",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "model",
+              "displayName": "model",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "extra_rule",
+              "displayName": "extra_rule",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "922ec032-1bd2-5d9f-8690-2abb7a8467df",
+      "name": "Show what was done",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// The line under the answer comes from the tool log, not from what the model says it did.\nconst { reply, tool_calls, masked } = $input.first().json;\nconst labels = {\n  search_help_articles: () => 'searched the help articles',\n  lookup_transaction: (r) => (r.error ? 'transaction not found' : `checked ${r.reference}`),\n  request_refund: (r) => (r.error ? 'refund not approved' : `refund ${r.refund_id} requested`),\n  escalate_to_human: (r) => `ticket ${r.ticket_id} opened`,\n};\nconst done = tool_calls.map((c) => labels[c.name](c.result));\nif (masked) done.unshift('card number removed from your message');\nconst trace = [...new Set(done)].join(' · ');\nreturn [{ json: { output: trace ? `${reply}\\n\\n*${trace}*` : reply } }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "Customer writes": {
+      "main": [
+        [
+          {
+            "node": "Ask the agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask the agent": {
+      "main": [
+        [
+          {
+            "node": "Show what was done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

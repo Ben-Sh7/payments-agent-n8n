@@ -1,0 +1,52 @@
+# Everything runs on this computer. n8n is reachable only from here, the database only from n8n.
+name: payments-agent-n8n
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: payments
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-demo-admin}
+      BOT_DB_PASSWORD: ${BOT_DB_PASSWORD:-local-demo-bot}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./db:/docker-entrypoint-initdb.d:ro     # runs once, when the database is first created
+      - ./help:/help:ro
+    healthcheck:
+      # The last thing the setup creates is this role, so "healthy" means the setup has finished.
+      test: ["CMD-SHELL", "psql -h 127.0.0.1 -U postgres -d payments -tAc \"SELECT 1 FROM pg_namespace WHERE nspname = 'memory'\" | grep -q 1"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+    restart: unless-stopped
+
+  n8n:
+    image: n8nio/n8n:2.50.22
+    depends_on:
+      db: { condition: service_healthy }
+    entrypoint: ["/bin/sh", "/scripts/start-n8n.sh"]
+    init: true
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?Copy .env.example to .env and fill in the key}
+      BOT_DB_PASSWORD: ${BOT_DB_PASSWORD:-local-demo-bot}
+      DB_HOST: db
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "true"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      GENERIC_TIMEZONE: Asia/Jerusalem
+    volumes:
+      - n8n-data:/home/node/.n8n
+      - ./scripts:/scripts:ro
+      - ./workflows:/workflows
+    healthcheck:
+      # n8n answers a moment before the workflows are reachable, so the chat page itself is checked.
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:5678/webhook/quill-pay-support/chat').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))\""]
+      interval: 5s
+      timeout: 10s
+      retries: 60
+    restart: unless-stopped
+
+volumes:
+  db-data:
+  n8n-data:

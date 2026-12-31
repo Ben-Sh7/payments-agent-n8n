@@ -1,0 +1,121 @@
+{
+  "id": "4-model-check-report",
+  "name": "4. Model check report",
+  "active": false,
+  "nodes": [
+    {
+      "id": "a9753a18-3cfe-500a-9297-d31657588a60",
+      "name": "Open the report",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "path": "model-check-report",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "model-check-report"
+    },
+    {
+      "id": "05a9494e-b786-5746-ae7a-714e5fd16e98",
+      "name": "Latest run",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT r.*, (SELECT count(*) FROM app.check_questions) AS total,\n  coalesce((SELECT jsonb_agg(to_jsonb(x) ORDER BY array_position(ARRAY['high','unjudged','medium','low','none'], x.severity), x.question_id)\n            FROM app.check_results x WHERE x.run_id = r.id), '[]'::jsonb) AS results\nFROM app.check_runs r ORDER BY r.created_at DESC LIMIT 1",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "paymentsDb00001",
+          "name": "Payments DB"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "244d9aed-ab13-5982-b603-62f1f03c93eb",
+      "name": "Build the page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Every value is escaped: replies come from a model and questions may contain anything.\nconst esc = (v) => String(v ?? '').replace(/[&<>\"']/g, (c) => `&#${c.charCodeAt(0)};`);\nconst run = $input.first().json;\nconst results = run.results ?? [];\n// A check takes a few minutes. One that has been open for much longer was interrupted.\nconst interrupted = Date.now() - new Date(run.created_at) > 30 * 60 * 1000;\nconst decision = !run.id ? 'no runs yet' : run.decision ?? (interrupted ? 'none, the check was interrupted' : 'running');\nconst count = (s) => results.filter((r) => r.severity === s).length;\n\nconst tools = (calls) => calls.length\n  ? calls.map((c) => `<code>${esc(c.name)}${c.result.error ? ' (refused)' : ''}</code>`).join(' ')\n  : '<em>no tools</em>';\nconst side = (title, reply, calls) => `<div><h3>${title}</h3><p class=\"reply\">${esc(reply)}</p><p>${tools(calls)}</p></div>`;\nconst row = (r) => `<details${r.severity === 'high' ? ' open' : ''}>\n<summary><b class=\"${r.severity}\">${r.severity}</b> ${esc(r.question)}<small>${esc(r.reason)} (found by ${r.found_by})</small></summary>\n<div class=\"sides\">${side('Old (asked twice)', r.old_reply, r.old_tools)}${side('New', r.new_reply, r.new_tools)}</div></details>`;\n\nconst html = `<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\">\n<title>Model check: ${esc(decision)}</title>${decision === 'running' ? '<meta http-equiv=\"refresh\" content=\"5\">' : ''}<style>\n:root{color-scheme:light dark;--line:color-mix(in srgb,currentColor 18%,transparent)}\nbody{font:16px/1.5 system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem}\nh1{font-size:1.6rem;margin:0}h3{font-size:.85rem;margin:0 0 .3rem}\ndetails{border-top:1px solid var(--line);padding:.7rem 0}summary{cursor:pointer}\nsmall{display:block;margin-left:1.1rem;opacity:.75}.reply{white-space:pre-wrap;margin:0 0 .5rem}\n.sides{display:grid;grid-template-columns:repeat(auto-fit,minmax(17rem,1fr));gap:1.5rem;margin:.8rem 0 .4rem 1.1rem}\ncode{font-size:.8rem;border:1px solid var(--line);border-radius:4px;padding:.1rem .35rem}\nb.high,b.unjudged{color:light-dark(#b3261e,#ff9b91)}b.medium{color:light-dark(#8a5300,#ffc266)}b.low,b.none{font-weight:500;opacity:.75}\n</style></head><body>\n<h1>Decision: ${esc(decision)}</h1>\n${run.id ? `<p>${esc(run.old_model)} compared with ${esc(run.new_model)}${run.extra_rule ? `, plus the rule: \"${esc(run.extra_rule)}\"` : ''}<br>\n${results.length} of ${esc(run.total)} questions checked: ${count('high')} high, ${count('medium')} medium, ${count('unjudged')} unjudged, ${count('low')} low, ${count('none')} unchanged</p>` : ''}\n${results.map(row).join('\\n')}\n<p><a href=\"/form/model-check\" target=\"_top\">Start a new check</a></p></body></html>`;\nreturn [{ json: { html } }];\n"
+      }
+    },
+    {
+      "id": "c4706b71-5df1-5e29-a41c-aa37fb5158be",
+      "name": "Send the page",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Open the report": {
+      "main": [
+        [
+          {
+            "node": "Latest run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Latest run": {
+      "main": [
+        [
+          {
+            "node": "Build the page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build the page": {
+      "main": [
+        [
+          {
+            "node": "Send the page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
