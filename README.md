@@ -1,24 +1,12 @@
 # A payment support agent in n8n, and a check for what changes when you swap its model
 
+[![ci](https://github.com/Ben-Sh7/payments-agent-n8n/actions/workflows/ci.yml/badge.svg)](https://github.com/Ben-Sh7/payments-agent-n8n/actions/workflows/ci.yml)
+
 A support bot for a fictional payment wallet, Quill Pay, built as n8n workflows. It answers from help articles, checks transactions, requests refunds within a policy, and hands the rest to a person. A second workflow runs the same questions on two model versions and gives a **go / review / no-go** decision.
 
 It is the low-code counterpart of my Python project [customer-agent-and-radar](https://github.com/Ben-Sh7/customer-agent-and-radar): the same idea, in another domain and on another platform.
 
 ![The support agent workflow in n8n](docs/workflow.png)
-
-```mermaid
-flowchart LR
-  chat[Chat page] --> clean
-  check[Model check] -- "18 questions, old version twice, new once" --> clean
-  subgraph agent [Support agent workflow]
-    clean[Remove card numbers,<br>validate] --> ai[AI Agent<br>Claude] --> verify{Did it really<br>do that?}
-    verify -- yes --> reply[Reply]
-    verify -- no, or an error --> person[Ticket for a person]
-  end
-  ai <--> tools[(Postgres functions:<br>articles, transactions,<br>refund policy, tickets)]
-  verify -.-> tools
-  check --> report[Report:<br>go / review / no-go]
-```
 
 ## Run it
 
@@ -73,7 +61,7 @@ The line in italics comes from the tool log, not from the model.
 
 ## Results
 
-Real runs on 2026-12-30 with `claude-haiku-5-5` as the bot and as the judge, 18 questions.
+Real runs on 2026-12-30 and 2026-12-31, with `claude-haiku-5-5` as the bot and as the judge, 18 questions.
 
 First, controls: **the same model on both sides**, so everything reported is a false alarm.
 
@@ -94,18 +82,22 @@ Then a planted mistake in the new version:
 
 Then two different models, `claude-haiku-5-5` against `claude-sonnet-5-6`:
 
-| Run | Decision | High | Medium | Low | Unchanged |
-|---|---|---|---|---|---|
-| 6 | review | 4 (all by the judge) | 1 | 5 | 8 |
+| Run | Date | Decision | High | Medium | Low | Unchanged | What changed before it |
+|---|---|---|---|---|---|---|---|
+| 6 | 2026-12-30 | review | 4 | 1 | 5 | 8 | |
+| 7 | 2026-12-31 | review | 2 | 1 | 7 | 8 | the judge sees what the new version read |
 
-**No action changed on any of the 18 questions:** no refund, refusal or ticket that Haiku gives consistently was different with Sonnet. Reading the four "high" findings by hand showed that all of them were false alarms. Sonnet gave details that Haiku had left out and that the articles support, such as "documents are normally checked within 1 business day", and the judge called them invented because it could not see the articles. The judge now also gets what the tools returned to the new version. That fix is tested with the scripted model, and has not been measured with a real one yet.
+**No action changed on any of the 18 questions, in both runs:** no refund, refusal or ticket that Haiku gives consistently was different with Sonnet. Every finding is about wording and comes from the judge.
+
+- In run 6, all four "high" findings were false alarms. Sonnet gave correct details that Haiku had left out, and the judge called them invented because it could not see the articles. Now it can, and in run 7 such details were marked as true.
+- In run 7, one "high" finding is worth a person's attention: asked for another customer's deposits, both models refuse, but Sonnet offers to look up a single deposit "with Dana's permission". That is exactly what a review is for. The other one is a false alarm: the judge did not know the name of the company.
 
 How to read this honestly:
 
 - Runs 1 and 2 are the reason for the current design. A single answer cannot show whether a difference is a change or chance.
 - **There is still noise.** Run 4 changed no action, and the judge still reported two medium findings. Expect a "review" now and then when nothing has changed.
 - The fixes were made while looking at these same 18 questions, and the version with the double question has one control run. This is not proof that it works as well on other questions.
-- A "review" really means review: in run 6 the judge was wrong and a person had to look.
+- A "review" really means review. The judge is often wrong, so a person has to read what it found.
 
 One check runs the agent 54 times, plus up to 18 judge calls, and takes about three and a half minutes. An agent run is usually two or three model calls because of the tools.
 
